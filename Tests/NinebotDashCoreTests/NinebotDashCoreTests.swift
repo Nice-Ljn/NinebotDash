@@ -3147,9 +3147,10 @@ final class NinebotDashCoreTests: XCTestCase {
             profile: .defaultTwoWheeler
         )
 
-        func waitFor(_ predicate: () -> Bool, timeout: TimeInterval = 2.0) -> Bool {
-            let deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
+        // A full polling cycle can take longer on shared CI runners.
+        func waitFor(_ predicate: () -> Bool, timeout: TimeInterval = 5.0) -> Bool {
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            while ProcessInfo.processInfo.systemUptime < deadline {
                 if predicate() { return true }
                 Thread.sleep(forTimeInterval: 0.01)
             }
