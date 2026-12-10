@@ -101,6 +101,17 @@ final class RecordingDashCanvas: DashCanvas {
 }
 
 final class SpeedScaleRenderingTests: XCTestCase {
+    func testDashboardSpeedLimitOnlyCapsCurrentSpeedIn25Mode() {
+        let snapshot = TelemetrySnapshot(speedKmh: 47, maxSpeedKmh: 52, maxScaleKmh: 25)
+        let display = snapshot.withDashboardSpeedLimit()
+        XCTAssertEqual(display.speedKmh, 25)
+        XCTAssertEqual(display.maxSpeedKmh, 52)
+        XCTAssertEqual(snapshot.speedKmh, 47)
+        XCTAssertEqual(TelemetrySnapshot(speedKmh: 24.5, maxScaleKmh: 25).withDashboardSpeedLimit().speedKmh, 24.5)
+        XCTAssertEqual(TelemetrySnapshot(speedKmh: 25, maxScaleKmh: 25).withDashboardSpeedLimit().speedKmh, 25)
+        XCTAssertEqual(TelemetrySnapshot(speedKmh: 65, maxScaleKmh: 60).withDashboardSpeedLimit().speedKmh, 65)
+    }
+
     func testLowRangeDialsRenderTheirFullScaleTick() {
         let dialThemes: [DashboardTheme] = [
             .apexDial, .virtualCockpit, .motoSport, .trackPro, .cyberSport,
@@ -114,12 +125,13 @@ final class SpeedScaleRenderingTests: XCTestCase {
                 canvas: canvas,
                 powerFX: PowerFXState(),
                 reactiveFX: ReactiveThemeState(),
-                snapshot: TelemetrySnapshot(speedKmh: 47, maxScaleKmh: 25)
+                snapshot: TelemetrySnapshot(speedKmh: 47, maxScaleKmh: 25).withDashboardSpeedLimit()
             )
 
             XCTAssertTrue(canvas.ops.contains { $0.hasPrefix("drawText:25:") }, theme.rawValue)
             if theme == .apexDial {
-                XCTAssertTrue(canvas.ops.contains { $0.hasPrefix("drawText:47:") })
+                XCTAssertEqual(canvas.ops.filter { $0.hasPrefix("drawText:25:") }.count, 2)
+                XCTAssertFalse(canvas.ops.contains { $0.hasPrefix("drawText:47:") })
             }
         }
     }
