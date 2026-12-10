@@ -903,7 +903,7 @@ public func drawChromaFluxTheme(
     advanceChromaMotion(ctx, previousThrottle, previousFlow, previousStars)
     let stage = resolveResponsiveStage(ctx: ctx, policy: UpperLayoutPolicy.expandHeroWhenNoNav)
     let layout = chromaLayout(ctx, stage)
-    let limit = dMax(40.0, s.maxScaleKmh)
+    let limit = dMax(25.0, s.maxScaleKmh)
     let speed = dMax(0.0, s.speedKmh)
     // Keep the original saturated magenta sky throughout the highest speed band.
     let highBandStart = 25.0 + (limit - 25.0) * 0.5

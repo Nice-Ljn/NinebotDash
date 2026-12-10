@@ -2262,6 +2262,7 @@ private struct SettingsSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("速度表满刻度（km/h）")
                         Picker("速度表满刻度", selection: $controller.maxScaleKmh) {
+                            Text("25").tag(25.0)
                             Text("60").tag(60.0)
                             Text("80").tag(80.0)
                             Text("100").tag(100.0)

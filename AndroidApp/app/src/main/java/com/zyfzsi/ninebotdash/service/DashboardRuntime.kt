@@ -745,7 +745,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             NitroBoostConfig.MAX_STROBE_DELAY_SEC
         )
         val gpsLag = prefs.getFloat("nd_gps_lag_comp", 1.4f).toDouble().coerceIn(0.4, 2.4)
-        val maxScale = prefs.getFloat("nd_max_scale", 80f).toDouble().coerceIn(40.0, 160.0)
+        val maxScale = prefs.getFloat("nd_max_scale", 80f).toDouble().coerceIn(25.0, 160.0)
         val keepAlive = prefs.getBoolean("nd_keep_alive", true)
         val powerSaving = prefs.getBoolean("nd_power_saving", true)
         val httpPreviewEnabled = prefs.getBoolean("nd_http_preview_enabled", false)
@@ -2089,7 +2089,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     }
 
     fun setMaxScaleKmh(scale: Double) {
-        val clamped = scale.coerceIn(40.0, 160.0)
+        val clamped = scale.coerceIn(25.0, 160.0)
         prefs.edit().putFloat("nd_max_scale", clamped.toFloat()).apply()
         _uiState.update { it.copy(maxScaleKmh = clamped) }
     }

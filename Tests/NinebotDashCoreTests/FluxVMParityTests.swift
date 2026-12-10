@@ -100,6 +100,31 @@ final class RecordingDashCanvas: DashCanvas {
     func drawCustomWallpaper(rect: DashRect) { ops.append("drawCustomWallpaper:\(qr(rect))") }
 }
 
+final class SpeedScaleRenderingTests: XCTestCase {
+    func testLowRangeDialsRenderTheirFullScaleTick() {
+        let dialThemes: [DashboardTheme] = [
+            .apexDial, .virtualCockpit, .motoSport, .trackPro, .cyberSport,
+            .daylightClean, .firefly, .hyperdrive, .bigFish, .claudeNoble, .hajimiao
+        ]
+
+        for theme in dialThemes {
+            let canvas = RecordingDashCanvas(screen: .fiveInch)
+            dispatchRegisteredTheme(
+                theme: theme,
+                canvas: canvas,
+                powerFX: PowerFXState(),
+                reactiveFX: ReactiveThemeState(),
+                snapshot: TelemetrySnapshot(speedKmh: 47, maxScaleKmh: 25)
+            )
+
+            XCTAssertTrue(canvas.ops.contains { $0.hasPrefix("drawText:25:") }, theme.rawValue)
+            if theme == .apexDial {
+                XCTAssertTrue(canvas.ops.contains { $0.hasPrefix("drawText:47:") })
+            }
+        }
+    }
+}
+
 final class FluxVMParityTests: XCTestCase {
     private static func repoRootURL() -> URL {
         var url = URL(fileURLWithPath: #filePath)
