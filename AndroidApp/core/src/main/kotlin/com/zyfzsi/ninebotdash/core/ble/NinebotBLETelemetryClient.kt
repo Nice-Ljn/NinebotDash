@@ -421,6 +421,7 @@ class NinebotBLETelemetryClient(
     fun updateProfile(profile: NinebotVehicleProfile) {
         executor.execute {
             val powerModeChanged = activeProfile.powerDecodingMode != profile.powerDecodingMode
+            val disStatusRegChanged = activeProfile.disStatusReg != profile.disStatusReg
             activeProfile = profile
             perFieldFailCounts.clear()
             perFieldCooldownUntil.clear()
@@ -436,9 +437,14 @@ class NinebotBLETelemetryClient(
             lastGearChangeUptime = 0.0
             lastKnownSpeedKmh = 0.0
             lastLoggedGearRaw = null
-            if (powerModeChanged) {
+            if (powerModeChanged || disStatusRegChanged) {
                 val updated = synchronized(stateLock) {
-                    _telemetry = _telemetry.clearPowerReadings()
+                    if (powerModeChanged) {
+                        _telemetry = _telemetry.clearPowerReadings()
+                    }
+                    if (disStatusRegChanged) {
+                        _telemetry = _telemetry.copy(disStatusRaw = null, disStatusSupported = false)
+                    }
                     _telemetry
                 }
                 onTelemetryUpdated?.invoke(updated)
@@ -542,7 +548,7 @@ class NinebotBLETelemetryClient(
             lastLoggedGearRaw = null
 
             val cleared = synchronized(stateLock) {
-                _telemetry = _telemetry.clearLiveReadings()
+                _telemetry = _telemetry.clearLiveReadings(resetVehicleCapabilities = true)
                 _measuredSpeedHz = 0.0
                 _telemetry
             }
@@ -643,7 +649,7 @@ class NinebotBLETelemetryClient(
             lastKnownSpeedKmh = 0.0
             lastLoggedGearRaw = null
             val cleared = synchronized(stateLock) {
-                _telemetry = _telemetry.clearLiveReadings()
+                _telemetry = _telemetry.clearLiveReadings(resetVehicleCapabilities = true)
                 _measuredSpeedHz = 0.0
                 _telemetry
             }

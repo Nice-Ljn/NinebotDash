@@ -501,6 +501,7 @@ public final class NinebotBLETelemetryClient {
         queue.async { [weak self] in
             guard let self else { return }
             let powerModeChanged = self.activeProfile.powerDecodingMode != profile.powerDecodingMode
+            let disStatusRegChanged = self.activeProfile.disStatusReg != profile.disStatusReg
             self.activeProfile = profile
             self.perFieldFailCounts.removeAll()
             self.perFieldCooldownUntil.removeAll()
@@ -516,9 +517,15 @@ public final class NinebotBLETelemetryClient {
             self.lastGearChangeUptime = 0
             self.lastKnownSpeedKmh = 0
             self.lastLoggedGearRaw = nil
-            if powerModeChanged {
+            if powerModeChanged || disStatusRegChanged {
                 let updated = self.stateLock.withLock { () -> VehicleBLETelemetry in
-                    self._telemetry.clearPowerReadings()
+                    if powerModeChanged {
+                        self._telemetry.clearPowerReadings()
+                    }
+                    if disStatusRegChanged {
+                        self._telemetry.disStatusRaw = nil
+                        self._telemetry.disStatusSupported = false
+                    }
                     return self._telemetry
                 }
                 self.onTelemetryUpdated?(updated)
@@ -623,7 +630,7 @@ public final class NinebotBLETelemetryClient {
             self.lastKnownSpeedKmh = 0
             self.lastLoggedGearRaw = nil
             let cleared = self.stateLock.withLock { () -> VehicleBLETelemetry in
-                self._telemetry.clearLiveReadings()
+                self._telemetry.clearLiveReadings(resetVehicleCapabilities: true)
                 self._measuredSpeedHz = 0
                 return self._telemetry
             }
@@ -726,7 +733,7 @@ public final class NinebotBLETelemetryClient {
             self.lastKnownSpeedKmh = 0
             self.lastLoggedGearRaw = nil
             let cleared = self.stateLock.withLock { () -> VehicleBLETelemetry in
-                self._telemetry.clearLiveReadings()
+                self._telemetry.clearLiveReadings(resetVehicleCapabilities: true)
                 self._measuredSpeedHz = 0
                 return self._telemetry
             }

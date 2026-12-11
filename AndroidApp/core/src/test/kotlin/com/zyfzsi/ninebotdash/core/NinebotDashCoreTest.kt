@@ -2136,13 +2136,39 @@ class NinebotDashCoreTest {
         assertTrue(okOff)
         tel = t3
         assertEquals(0xD803, tel.disStatusRaw)
+        assertTrue(tel.disStatusSupported)
         assertEquals(true, tel.isVehicleLocked)
         assertEquals(false, tel.effectiveVehiclePoweredOn)
 
+        // Transient DIS 0x01:0xB2 timeout degradation must NOT fall back to constantly non-zero VCU 0x03
+        val degraded = tel.clearField(NinebotTelemetryField.DIS_STATUS)
+        assertNull(degraded.disStatusRaw)
+        assertTrue(degraded.disStatusSupported)
+        assertEquals(0x057E, degraded.mainPowerRaw)
+        assertNull(degraded.effectiveVehiclePoweredOn)
+
+        // Transient BLE reconnect clears live readings while keeping disStatusSupported so early VCU 0x03 cannot fabricate ON
         val cleared = tel.clearLiveReadings()
         assertNull(cleared.disStatusRaw)
         assertNull(cleared.mainPowerRaw)
+        assertTrue(cleared.disStatusSupported)
         assertNull(cleared.effectiveVehiclePoweredOn)
+        val (okPostReconnectPower, afterReconnectPower) = cleared.applyDecodedPayload(
+            byteArrayOf(0x5E, 0x05),
+            NinebotTelemetryField.MAIN_POWER
+        )
+        assertTrue(okPostReconnectPower)
+        assertNull(afterReconnectPower.effectiveVehiclePoweredOn)
+
+        // Explicit new-session reset clears vehicle capability memory so non-0xB2 models fall back to VCU 0x03 cleanly
+        val resetCap = tel.clearLiveReadings(resetVehicleCapabilities = true)
+        assertFalse(resetCap.disStatusSupported)
+        val (okLegacyPower, legacyTel) = resetCap.applyDecodedPayload(
+            byteArrayOf(0x01, 0x00),
+            NinebotTelemetryField.MAIN_POWER
+        )
+        assertTrue(okLegacyPower)
+        assertEquals(true, legacyTel.effectiveVehiclePoweredOn)
 
         // 2. End-to-end read-only BLE polling catches 0xD801 -> 0xD803 -> 0xD801 transition
         val transport = MockBLETransport()
@@ -2189,6 +2215,61 @@ class NinebotDashCoreTest {
             if (!req.isHandshake) assertEquals(0x01, req.command)
         }
         client.shutdown()
+
+        // 3. Regression (real-log 14:16:39): once DIS 0x01:0xB2 confirms locked while VCU 0x03=1374 stays non-zero,
+        //    dropping DIS 0x01:0xB2 (timeout degradation) must NEVER fabricate a false OFF->ON power-on transition.
+        val dropTransport = MockBLETransport()
+        val dropVehicle = MockNinebotV2VehicleResponder(VEC_SN, VEC_BLE_KEY_HEX_16)
+        dropVehicle.setRegisterUInt16LE(0x01, 0x26, 0)
+        dropVehicle.setRegisterUInt16LE(0x01, 0xB2, 0x9842) // locked/off
+        dropVehicle.setRegisterUInt16LE(0x09, 0x03, 1374)   // non-zero even when locked
+        dropVehicle.attach(dropTransport)
+
+        val dropTiming = NinebotBLETelemetryClient.TimingConfig(
+            authTimeoutSec = 1.0,
+            requestTimeoutSec = 0.04,
+            pollIntervalSec = 0.008,
+            backgroundStandbyPollIntervalSec = 0.015,
+            registerCooldownSec = 0.12,
+            maxRegisterCooldownSec = 0.25,
+            maxConsecutiveTimeouts = 10
+        )
+        val dropClient = NinebotBLETelemetryClient(transport = dropTransport, timing = dropTiming)
+        val dropLogLock = Any()
+        var observedTrueDuringDrop = false
+        var disDropped = false
+        val dropLogs = mutableListOf<String>()
+        dropClient.onLog = { msg -> synchronized(dropLogLock) { dropLogs.add(msg) } }
+        dropClient.onTelemetryUpdated = { snap ->
+            synchronized(dropLogLock) {
+                if (disDropped && snap.effectiveVehiclePoweredOn == true) {
+                    observedTrueDuringDrop = true
+                }
+            }
+        }
+        dropClient.setBackgroundStandbyMode(true)
+        dropClient.connect(
+            credentials = NinebotBLECredentials(sn = VEC_SN, bleKeyHex = VEC_BLE_KEY_HEX_16),
+            profile = NinebotVehicleProfile.DEFAULT_TWO_WHEELER
+        )
+        assertTrue(waitFor(3_000L) { dropClient.telemetry.disStatusRaw == 0x9842 })
+        assertEquals(false, dropClient.telemetry.effectiveVehiclePoweredOn)
+        assertTrue(dropClient.telemetry.disStatusSupported)
+
+        synchronized(dropLogLock) { disDropped = true }
+        dropVehicle.dropRegister(0x01, 0xB2)
+        assertTrue(waitFor(3_000L) { dropClient.telemetry.disStatusRaw == null && dropClient.telemetry.mainPowerRaw == 1374 })
+        assertTrue(dropClient.telemetry.disStatusSupported)
+        assertNull(dropClient.telemetry.effectiveVehiclePoweredOn)
+        assertFalse(synchronized(dropLogLock) { observedTrueDuringDrop })
+        assertFalse(synchronized(dropLogLock) { dropLogs.any { it.contains("检测到车辆开机") } })
+
+        synchronized(dropLogLock) { disDropped = false }
+        dropVehicle.restoreRegister(0x01, 0xB2)
+        dropVehicle.setRegisterUInt16LE(0x01, 0xB2, 0xD841)
+        assertTrue(waitFor(3_000L) { dropClient.telemetry.disStatusRaw == 0xD841 })
+        assertEquals(true, dropClient.telemetry.effectiveVehiclePoweredOn)
+        dropClient.shutdown()
     }
 
     @Test

@@ -336,6 +336,9 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
     public var tripDurationSec: TimeInterval?
     public var tirePressure: TirePressureReading = TirePressureReading()
     public var disStatusRaw: UInt16?
+    /// Sticky within the current vehicle session once `DIS 0x01:0xB2` has returned at least one valid sample,
+    /// preventing transient `0xB2` timeouts or reconnect read-ordering from falling back to constantly non-zero `VCU 0x09:0x03`.
+    public var disStatusSupported: Bool = false
     public var mainPowerRaw: UInt16?
     public var nosPercent: Int?
     public var nosOpen: Bool?
@@ -409,10 +412,13 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
     }
 
     /// Unified vehicle power-on state: prefers verified DIS `0x01:0xB2` lock bit (`!isVehicleLocked`),
-    /// falling back to `VCU 0x09:0x03 != 0` on models that do not expose `0x01:0xB2`.
+    /// falling back to `VCU 0x09:0x03 != 0` only on models where `0x01:0xB2` has never been observed.
     public var effectiveVehiclePoweredOn: Bool? {
         if let locked = isVehicleLocked {
             return !locked
+        }
+        if disStatusSupported {
+            return nil
         }
         return mainPowerRaw.map { $0 != 0 }
     }
@@ -466,7 +472,9 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
 
     /// Clears instantaneous live fields on disconnect so stale readings from a prior session
     /// never bleed into a fresh reconnect or linger when disconnected.
-    public mutating func clearLiveReadings() {
+    /// Pass `resetVehicleCapabilities: true` when starting a brand-new connection / explicit disconnect
+    /// so per-vehicle register capabilities (such as `disStatusSupported`) are re-detected cleanly.
+    public mutating func clearLiveReadings(resetVehicleCapabilities: Bool = false) {
         speedKmh = nil
         powerWatts = nil
         batteryPercent = nil
@@ -480,6 +488,9 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
         tripDurationSec = nil
         tirePressure = TirePressureReading()
         disStatusRaw = nil
+        if resetVehicleCapabilities {
+            disStatusSupported = false
+        }
         mainPowerRaw = nil
         nosPercent = nil
         nosOpen = nil
@@ -610,6 +621,7 @@ public struct VehicleBLETelemetry: Sendable, Equatable {
             lastTripDurationUpdatedUptime = uptime
         case .disStatus:
             disStatusRaw = u16
+            disStatusSupported = true
         case .mainPower:
             mainPowerRaw = u16
         case .nos:

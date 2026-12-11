@@ -3115,13 +3115,31 @@ final class NinebotDashCoreTests: XCTestCase {
 
         XCTAssertTrue(tel.applyDecodedPayload(Data([0x03, 0xD8]), for: .disStatus)) // 0xD803: bit 1 == 1 -> locked/off
         XCTAssertEqual(tel.disStatusRaw, 0xD803)
+        XCTAssertTrue(tel.disStatusSupported)
         XCTAssertEqual(tel.isVehicleLocked, true)
         XCTAssertEqual(tel.effectiveVehiclePoweredOn, false, "DIS 0x01:0xB2 lock bit must override non-zero VCU 0x03")
 
+        // Transient DIS 0x01:0xB2 timeout degradation must NOT fall back to constantly non-zero VCU 0x03
+        tel.clearField(.disStatus)
+        XCTAssertNil(tel.disStatusRaw)
+        XCTAssertTrue(tel.disStatusSupported)
+        XCTAssertEqual(tel.mainPowerRaw, 0x057E)
+        XCTAssertNil(tel.effectiveVehiclePoweredOn, "Timeout clearing 0xB2 must yield nil instead of false ON from VCU 0x03")
+
+        // Transient BLE reconnect clears live readings while keeping disStatusSupported so early VCU 0x03 cannot fabricate ON
         tel.clearLiveReadings()
         XCTAssertNil(tel.disStatusRaw)
         XCTAssertNil(tel.mainPowerRaw)
+        XCTAssertTrue(tel.disStatusSupported)
         XCTAssertNil(tel.effectiveVehiclePoweredOn)
+        XCTAssertTrue(tel.applyDecodedPayload(Data([0x5E, 0x05]), for: .mainPower)) // VCU 0x03 = 1374
+        XCTAssertNil(tel.effectiveVehiclePoweredOn, "VCU 0x03 arriving before 0xB2 after reconnect must not fabricate ON")
+
+        // Explicit new-session reset clears vehicle capability memory so non-0xB2 models fall back to VCU 0x03 cleanly
+        tel.clearLiveReadings(resetVehicleCapabilities: true)
+        XCTAssertFalse(tel.disStatusSupported)
+        XCTAssertTrue(tel.applyDecodedPayload(Data([0x01, 0x00]), for: .mainPower))
+        XCTAssertEqual(tel.effectiveVehiclePoweredOn, true)
 
         // 2. Backwards-compatible profile decoding fills default DIS 0x01:0xB2 when missing from older JSON
         let legacyJSON = #"{"preset":"mainstream_2w","bleBoard":4,"disBoard":1,"vcuBoard":9,"tftBoard":35}"#.data(using: .utf8)!
@@ -3175,6 +3193,67 @@ final class NinebotDashCoreTests: XCTestCase {
         }
         client.disconnect()
         client.syncBarrier()
+
+        // 4. Regression (real-log 14:16:39): once DIS 0x01:0xB2 confirms locked while VCU 0x03=1374 stays non-zero,
+        //    dropping DIS 0x01:0xB2 (timeout degradation) must NEVER fabricate a false OFF->ON power-on transition.
+        let dropTransport = MockBLETransport()
+        let dropVehicle = try! MockNinebotV2VehicleResponder(sn: Self.vecSN, bleKeyHex: Self.vecBLEKeyHex16)
+        dropVehicle.setRegister(board: 0x01, register: 0x26, uint16LE: 0)
+        dropVehicle.setRegister(board: 0x01, register: 0xB2, uint16LE: 0x9842) // locked/off
+        dropVehicle.setRegister(board: 0x09, register: 0x03, uint16LE: 1374)   // non-zero even when locked
+        dropVehicle.attach(to: dropTransport)
+
+        let dropTiming = NinebotBLETelemetryClient.TimingConfig(
+            authTimeoutSec: 1.0,
+            requestTimeoutSec: 0.04,
+            pollIntervalSec: 0.008,
+            backgroundStandbyPollIntervalSec: 0.015,
+            registerCooldownSec: 0.12,
+            maxRegisterCooldownSec: 0.25,
+            maxConsecutiveTimeouts: 10
+        )
+        let dropClient = NinebotBLETelemetryClient(transport: dropTransport, timing: dropTiming)
+        let logLock = NSLock()
+        var observedTrueDuringDrop = false
+        var dropLogs: [String] = []
+        var disDropped = false
+        dropClient.onLog = { msg in
+            logLock.withLock { dropLogs.append(msg) }
+        }
+        dropClient.onTelemetryUpdated = { snap in
+            logLock.withLock {
+                if disDropped && snap.effectiveVehiclePoweredOn == true {
+                    observedTrueDuringDrop = true
+                }
+            }
+        }
+        dropClient.setBackgroundStandbyMode(true)
+        dropClient.connect(
+            credentials: NinebotBLECredentials(sn: Self.vecSN, bleKeyHex: Self.vecBLEKeyHex16),
+            profile: .defaultTwoWheeler
+        )
+        XCTAssertTrue(waitFor { dropClient.telemetry.disStatusRaw == 0x9842 })
+        XCTAssertEqual(dropClient.telemetry.effectiveVehiclePoweredOn, false)
+        XCTAssertTrue(dropClient.telemetry.disStatusSupported)
+
+        logLock.withLock { disDropped = true }
+        dropVehicle.dropRegister(board: 0x01, register: 0xB2)
+        XCTAssertTrue(waitFor { dropClient.telemetry.disStatusRaw == nil && dropClient.telemetry.mainPowerRaw == 1374 })
+        XCTAssertTrue(dropClient.telemetry.disStatusSupported)
+        XCTAssertNil(dropClient.telemetry.effectiveVehiclePoweredOn)
+        XCTAssertFalse(logLock.withLock { observedTrueDuringDrop }, "0xB2 timeout degradation must never emit effectiveVehiclePoweredOn == true from VCU 0x03")
+        XCTAssertFalse(
+            logLock.withLock { dropLogs.contains { $0.contains("检测到车辆开机") } },
+            "0xB2 timeout degradation must not falsely trigger boot guard"
+        )
+
+        logLock.withLock { disDropped = false }
+        dropVehicle.restoreRegister(board: 0x01, register: 0xB2)
+        dropVehicle.setRegister(board: 0x01, register: 0xB2, uint16LE: 0xD841) // real unlock / power on
+        XCTAssertTrue(waitFor { dropClient.telemetry.disStatusRaw == 0xD841 })
+        XCTAssertEqual(dropClient.telemetry.effectiveVehiclePoweredOn, true)
+        dropClient.disconnect()
+        dropClient.syncBarrier()
     }
 
     func testAppUpdateCheckerSemVerAndParsersAndURLPinning() {

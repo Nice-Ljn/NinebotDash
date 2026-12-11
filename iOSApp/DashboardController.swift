@@ -3901,6 +3901,7 @@ final class DashboardController: ObservableObject {
                    self.hasEverConnectedBLE,
                    self.bleProjectionTriggerEnabled,
                    self.bleState.isConnected,
+                   !self.vehicleBootGuard.isConfirmedPoweredOff,
                    self.bleTelemetry.effectiveVehiclePoweredOn != false,
                    case .noAckFallback = self.tftProjectionState {
                     self.appendLog(String(
@@ -4040,8 +4041,10 @@ final class DashboardController: ObservableObject {
                        self.detectedDashboardWiFi?.sessionKey == pendingKey {
                         self.evaluateDashboardWiFiAutoTrigger(reason: "车辆蓝牙已确认在线")
                     } else if self.dashboardModel.brand == .ninebot && self.isStreamingToNinebot && self.hasEverConnectedBLE && self.bleProjectionTriggerEnabled {
-                        if self.bleTelemetry.effectiveVehiclePoweredOn != false {
-                            let now = ProcessInfo.processInfo.systemUptime
+                        let now = ProcessInfo.processInfo.systemUptime
+                        let isPoweredOff = self.vehicleBootGuard.isConfirmedPoweredOff || self.bleTelemetry.effectiveVehiclePoweredOn == false
+                        let allowManualStart = self.bleTelemetry.effectiveVehiclePoweredOn != false && self.isRecentManualStreamStart(now: now)
+                        if !isPoweredOff || allowManualStart {
                             let delaySec = self.isRecentManualStreamStart(now: now) ? 0 : NinebotVehicleBootGuard.defaultSettleDelaySec
                             self.bleClient.requestTFTProjectionStart(
                                 mode: self.bleProjectionMode,
@@ -4107,7 +4110,7 @@ final class DashboardController: ObservableObject {
                         )
                     }
                     self.handleObservedVehiclePowerState(isOn: isOn, triggerReason: "车机解锁开机")
-                } else if let rawPower = data.mainPowerRaw {
+                } else if !data.disStatusSupported, let rawPower = data.mainPowerRaw {
                     let isOn = rawPower != 0
                     if let prev = self.lastObservedVehiclePoweredOn, prev != isOn {
                         self.appendLog(
@@ -5154,6 +5157,21 @@ final class DashboardController: ObservableObject {
             lastBlockedAutoTriggerLogKey = nil
             if dashboardModel.brand == .ninebot && hasEverConnectedBLE && autoConnectAndCastOnDashboardWiFi && !isStreamingToNinebot {
                 evaluateDashboardWiFiAutoTrigger(reason: triggerReason)
+            } else if dashboardModel.brand == .ninebot,
+                      isStreamingToNinebot,
+                      hasEverConnectedBLE,
+                      bleProjectionTriggerEnabled,
+                      bleState.isConnected {
+                let delaySec = max(vehicleBootGuard.remainingDelay(now: now), NinebotVehicleBootGuard.defaultSettleDelaySec)
+                appendLog(
+                    String(format: "推流期间检测到车辆重新开机，将在 %.1fs 后补发 0x23:0x71 开屏指令", delaySec),
+                    category: "BLE"
+                )
+                bleClient.requestTFTProjectionStart(
+                    mode: bleProjectionMode,
+                    resetDashboardExit: true,
+                    delaySec: delaySec
+                )
             }
         }
     }
@@ -5248,7 +5266,7 @@ final class DashboardController: ObservableObject {
                     self.appendLog("0xFF 退屏后 5013 探活：仪表已重新上线(\(replyDesc))", category: "NINEBOT")
                     // Guard against handlebar manual exit when DIS 0x01:0xB2 is supported:
                     // only fast-wake on 5013 recovery once power-off/lock was confirmed via DIS 0x01:0xB2.
-                    let allowFastWake = (self.bleTelemetry.disStatusRaw == nil) || self.confirmedPowerOffSinceDashboardExit
+                    let allowFastWake = (!self.bleTelemetry.disStatusSupported && self.bleTelemetry.disStatusRaw == nil) || self.confirmedPowerOffSinceDashboardExit
                     if allowFastWake {
                         self.stoppedByDashboardExitForWiFiKey = nil
                         self.confirmedPowerOffSinceDashboardExit = false
