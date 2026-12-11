@@ -48,8 +48,8 @@ private data class ChromaPair(
 
 private fun chromaSpectrumColor(speed: Double, limit: Double): DashColor {
     val sp = dClamp(speed, 0.0, limit)
-    val first = 25.0
-    val middle = (25.0 + limit) * 0.5
+    val first = if (limit < 40.0) limit * 0.42 else 25.0
+    val middle = (first + limit) * 0.5
     val span12 = dMax(1.0, middle - first)
     val span23 = dMax(1.0, limit - middle)
 

@@ -2270,6 +2270,11 @@ private struct SettingsSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                        if controller.maxScaleKmh == 25.0 {
+                            Text("25 档量程为 0–25 km/h，超过 25 km/h 时仪表实时车速上限显示 25。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .padding(.vertical, 4)
                 }

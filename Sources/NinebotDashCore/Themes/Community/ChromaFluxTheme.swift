@@ -35,8 +35,8 @@ private struct ChromaPair {
 
 private func chromaSpectrumColor(_ speed: Double, _ limit: Double) -> DashColor {
     let sp = dClamp(speed, 0.0, limit)
-    let first = 25.0
-    let middle = (25.0 + limit) * 0.5
+    let first = limit < 40.0 ? limit * 0.42 : 25.0
+    let middle = (first + limit) * 0.5
     let span12 = dMax(1.0, middle - first)
     let span23 = dMax(1.0, limit - middle)
 
