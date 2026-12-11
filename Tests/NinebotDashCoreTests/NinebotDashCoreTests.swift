@@ -2351,7 +2351,7 @@ final class NinebotDashCoreTests: XCTestCase {
         // 2. Mode resolution against theme isLightAppearance metadata & hardware model capability (5-inch + 7-inch)
         XCTAssertTrue(NinebotDashboardModel.fiveInch.supportsTFTNaviTheme)
         XCTAssertTrue(NinebotDashboardModel.sevenInch.supportsTFTNaviTheme)
-        XCTAssertFalse(NinebotDashboardModel.fourThreeInch.supportsTFTNaviTheme)
+        XCTAssertTrue(NinebotDashboardModel.fourThreeInch.supportsTFTNaviTheme)
         XCTAssertFalse(NinebotDashboardModel.zeehoSixTwoInch.supportsTFTNaviTheme)
         XCTAssertFalse(NinebotDashboardModel.zeehoAE3FiveInch.supportsTFTNaviTheme)
         XCTAssertNil(NinebotTFTNaviThemeMode.off.resolvedAppearance(forLightTheme: false))
@@ -9803,13 +9803,13 @@ final class NinebotDashCoreTests: XCTestCase {
             XCTAssertFalse(t.capabilities.usesFullScreenMap)
         }
 
-        // 2. Clamping & safety floor enforcement
+        // 2. Clamping bounds enforcement (dimStrength allows 0%..85% and clamps negative values to 0%)
         let unsafeCfg = CustomWallpaperConfig(
             isEnabled: true,
             zoom: 9.0,
             offsetX: -5.0,
             offsetY: .nan,
-            dimStrength: 0.0,
+            dimStrength: -0.25,
             dynamicRidingVeil: true,
             imageLuminance: 2.5,
             revision: -4
@@ -9818,6 +9818,8 @@ final class NinebotDashCoreTests: XCTestCase {
         XCTAssertEqual(unsafeCfg.offsetX, -1.0, accuracy: 1e-6)
         XCTAssertEqual(unsafeCfg.offsetY, 0.0, accuracy: 1e-6)
         XCTAssertEqual(unsafeCfg.dimStrength, CustomWallpaperConfig.minDimStrength, accuracy: 1e-6)
+        XCTAssertEqual(CustomWallpaperConfig.minDimStrength, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(CustomWallpaperConfig(dimStrength: 0.0).clamped().dimStrength, 0.0, accuracy: 1e-6)
         XCTAssertEqual(unsafeCfg.imageLuminance, 1.0, accuracy: 1e-6)
         XCTAssertEqual(unsafeCfg.revision, 0)
 
@@ -9895,14 +9897,20 @@ final class NinebotDashCoreTests: XCTestCase {
         XCTAssertNotNil(reloadedStore.loadImage(for: .cyberSport))
 
         // 5. Render verification across all 9 themes on 4.3" & 5":
-        //    - Pure white wallpaper under minimum dimming (0.38) while riding keeps corner/backdrop safely attenuated
+        //    - Pure white wallpaper under recommended dimming (0.38) while riding keeps corner/backdrop safely attenuated
         //    - Parked (0 km/h, dynamicRidingVeil=true) is visibly brighter than riding (48 km/h)
+        //    - Zero dimming (0.0) renders raw un-attenuated wallpaper cleanly
         //    - Binding wallpaper for theme A never leaks to theme B
         let renderer = DashboardRenderer()
-        let minDimCfg = CustomWallpaperConfig(
+        let safeDimCfg = CustomWallpaperConfig(
             isEnabled: true, zoom: 1.0, offsetX: 0.0, offsetY: 0.0,
-            dimStrength: CustomWallpaperConfig.minDimStrength,
+            dimStrength: CustomWallpaperConfig.recommendedSafeDimStrength,
             dynamicRidingVeil: true, imageLuminance: 1.0, revision: 2
+        )
+        let zeroDimCfg = CustomWallpaperConfig(
+            isEnabled: true, zoom: 1.0, offsetX: 0.0, offsetY: 0.0,
+            dimStrength: 0.0,
+            dynamicRidingVeil: true, imageLuminance: 1.0, revision: 3
         )
         func cornerLuma(_ pb: CVPixelBuffer) -> Double {
             CVPixelBufferLockBaseAddress(pb, .readOnly)
@@ -9917,14 +9925,14 @@ final class NinebotDashCoreTests: XCTestCase {
         }
 
         for theme in expectedSupported {
-            renderer.setCustomWallpaper(savedCyber.image, for: theme, config: minDimCfg)
+            renderer.setCustomWallpaper(savedCyber.image, for: theme, config: safeDimCfg)
             let parkedSnap = TelemetrySnapshot(
                 speedKmh: 0.0, timestamp: Date(timeIntervalSinceReferenceDate: 1000.0),
-                wallpaper: minDimCfg.toPresentation(hasImage: true)
+                wallpaper: safeDimCfg.toPresentation(hasImage: true)
             )
             let ridingSnap = TelemetrySnapshot(
                 speedKmh: 48.0, timestamp: Date(timeIntervalSinceReferenceDate: 1010.0),
-                wallpaper: minDimCfg.toPresentation(hasImage: true)
+                wallpaper: safeDimCfg.toPresentation(hasImage: true)
             )
             let pbParked = try XCTUnwrap(renderer.renderPixelBuffer(snapshot: parkedSnap, theme: theme, screenProfile: .fourThreeInch))
             let pbRiding = try XCTUnwrap(renderer.renderPixelBuffer(snapshot: ridingSnap, theme: theme, screenProfile: .fourThreeInch))
@@ -9932,12 +9940,21 @@ final class NinebotDashCoreTests: XCTestCase {
             let lumaRiding = cornerLuma(pbRiding)
             XCTAssertGreaterThan(lumaParked, 0.12, "\(theme.rawValue) parked wallpaper must be visibly present in full-bleed backdrop")
             XCTAssertGreaterThan(lumaRiding, 0.05, "\(theme.rawValue) riding wallpaper must remain visible")
-            XCTAssertLessThan(lumaRiding, 0.45, "\(theme.rawValue) pure-white wallpaper must be attenuated by safety scrim while riding")
+            XCTAssertLessThan(lumaRiding, 0.45, "\(theme.rawValue) pure-white wallpaper must be attenuated by safety scrim at 38% while riding")
             XCTAssertGreaterThan(lumaParked, lumaRiding + 0.04, "\(theme.rawValue) parked showcase must be brighter than riding protection")
         }
 
+        // Verify 0% dimStrength renders un-dimmed white backdrop cleanly
+        renderer.setCustomWallpaper(savedCyber.image, for: .cyberSport, config: zeroDimCfg)
+        let zeroDimSnap = TelemetrySnapshot(
+            speedKmh: 48.0, timestamp: Date(timeIntervalSinceReferenceDate: 1500.0),
+            wallpaper: zeroDimCfg.toPresentation(hasImage: true)
+        )
+        let pbZeroDim = try XCTUnwrap(renderer.renderPixelBuffer(snapshot: zeroDimSnap, theme: .cyberSport, screenProfile: .fourThreeInch))
+        XCTAssertGreaterThan(cornerLuma(pbZeroDim), 0.90, "0% dimStrength must render unmodified raw wallpaper without forced dark veil")
+
         // Theme isolation: wallpaper bound for cyberSport must NOT render on navHud
-        renderer.setCustomWallpaper(savedCyber.image, for: .cyberSport, config: minDimCfg)
+        renderer.setCustomWallpaper(savedCyber.image, for: .cyberSport, config: safeDimCfg)
         let navSnap = TelemetrySnapshot(speedKmh: 48.0, timestamp: Date(timeIntervalSinceReferenceDate: 2000.0))
         let pbNavClean = try XCTUnwrap(renderer.renderPixelBuffer(snapshot: navSnap, theme: .navHud, screenProfile: .fiveInch))
         XCTAssertEqual(cornerLuma(pbNavClean), 0.0, accuracy: 0.001, "Wallpaper bound for cyberSport must not leak to navHud")

@@ -499,7 +499,8 @@ public struct VehicleGearReading: Equatable, Codable, Sendable {
 public struct CustomWallpaperConfig: Equatable, Codable, Sendable {
     public static let minZoom: Double = 1.0
     public static let maxZoom: Double = 4.0
-    public static let minDimStrength: Double = 0.38
+    public static let minDimStrength: Double = 0.0
+    public static let recommendedSafeDimStrength: Double = 0.38
     public static let maxDimStrength: Double = 0.85
     public static let defaultDimStrength: Double = 0.55
     public static let defaultImageLuminance: Double = 0.45

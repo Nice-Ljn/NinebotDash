@@ -2979,7 +2979,7 @@ final class DashboardController: ObservableObject {
 
     func triggerTFTNaviThemeSyncNow() {
         guard dashboardModel.supportsTFTNaviTheme else {
-            appendLog("当前仪表尺寸为 \(dashboardModel.displayName)，仪表字体颜色同步仅支持九号 5 寸 / 7 寸屏", category: "BLE")
+            appendLog("当前仪表尺寸为 \(dashboardModel.displayName)，仪表字体颜色同步仅支持九号 4.3 寸 / 5 寸 / 7 寸屏", category: "BLE")
             return
         }
         guard vehicleProfile.tftBoard == 0x23 else {

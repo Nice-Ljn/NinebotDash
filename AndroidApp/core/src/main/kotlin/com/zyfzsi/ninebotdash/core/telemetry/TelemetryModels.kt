@@ -358,7 +358,8 @@ data class CustomWallpaperConfig(
     companion object {
         const val MIN_ZOOM = 1.0
         const val MAX_ZOOM = 4.0
-        const val MIN_DIM_STRENGTH = 0.38
+        const val MIN_DIM_STRENGTH = 0.0
+        const val RECOMMENDED_SAFE_DIM_STRENGTH = 0.38
         const val MAX_DIM_STRENGTH = 0.85
         const val DEFAULT_DIM_STRENGTH = 0.55
         const val DEFAULT_IMAGE_LUMINANCE = 0.45

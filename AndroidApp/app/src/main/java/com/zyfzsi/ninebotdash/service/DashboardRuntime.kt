@@ -2219,7 +2219,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     fun triggerTFTNaviThemeSyncNow() {
         val s = _uiState.value
         if (!s.dashboardModel.supportsTFTNaviTheme) {
-            appendLog("当前仪表尺寸为 ${s.dashboardModel.displayName}，仪表字体颜色同步仅支持九号 5 寸 / 7 寸屏", "BLE")
+            appendLog("当前仪表尺寸为 ${s.dashboardModel.displayName}，仪表字体颜色同步仅支持九号 4.3 寸 / 5 寸 / 7 寸屏", "BLE")
             return
         }
         if ((s.vehicleProfile.tftBoard and 0xFF) != 0x23) {

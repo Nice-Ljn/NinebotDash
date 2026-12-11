@@ -1295,12 +1295,12 @@ if CommandLine.arguments.contains("--self-test") {
                 do { _ = try unauthNaviCipher.encryptTFTNaviThemeCommand(tftBoard: 0x23, appearance: .nightWhite) } catch { rejectedUnauthNavi = true }
                 check(rejectedUnauthNavi, "0x06/0xF7 must reject unauthenticated serial=0 cipher")
                 check(
+                    NinebotDashboardModel.fourThreeInch.supportsTFTNaviTheme &&
                     NinebotDashboardModel.fiveInch.supportsTFTNaviTheme &&
                     NinebotDashboardModel.sevenInch.supportsTFTNaviTheme &&
-                    !NinebotDashboardModel.fourThreeInch.supportsTFTNaviTheme &&
                     !NinebotDashboardModel.zeehoSixTwoInch.supportsTFTNaviTheme &&
                     !NinebotDashboardModel.zeehoAE3FiveInch.supportsTFTNaviTheme,
-                    "0x06/0xF7 supportsTFTNaviTheme enabled for 5-inch and 7-inch only"
+                    "0x06/0xF7 supportsTFTNaviTheme enabled for Ninebot 4.3/5/7-inch only"
                 )
 
                 let d49 = LocalNetworkAddress.detectDashboardWiFi(wifiIP: "192.168.49.120", configuredTargetIP: "192.168.1.1")
@@ -1626,9 +1626,10 @@ if CommandLine.arguments.contains("--self-test") {
                 let sanitized = try CustomWallpaperStore.sanitizeAndAnalyze(imageData: whiteJPEG)
                 check(sanitized.luminance > 0.95, "White image luminance should be ~1.0 (got \(sanitized.luminance))")
 
+                check(CustomWallpaperConfig.minDimStrength == 0.0, "minDimStrength should allow 0%")
                 let cfg = CustomWallpaperConfig(
                     isEnabled: true, zoom: 1.0, offsetX: 0.0, offsetY: 0.0,
-                    dimStrength: CustomWallpaperConfig.minDimStrength,
+                    dimStrength: CustomWallpaperConfig.recommendedSafeDimStrength,
                     dynamicRidingVeil: true, imageLuminance: sanitized.luminance, revision: 1
                 )
                 tmpRenderer.setCustomWallpaper(sanitized.cgImage, for: .cyberSport, config: cfg)

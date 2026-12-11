@@ -1357,7 +1357,7 @@ class NinebotDashCoreTest {
         // 2. Mode resolution against theme isLightAppearance metadata & hardware model capability (5-inch + 7-inch)
         assertTrue(NinebotDashboardModel.FIVE_INCH.supportsTFTNaviTheme)
         assertTrue(NinebotDashboardModel.SEVEN_INCH.supportsTFTNaviTheme)
-        assertFalse(NinebotDashboardModel.FOUR_THREE_INCH.supportsTFTNaviTheme)
+        assertTrue(NinebotDashboardModel.FOUR_THREE_INCH.supportsTFTNaviTheme)
         assertFalse(NinebotDashboardModel.ZEEHO_SIX_TWO_INCH.supportsTFTNaviTheme)
         assertFalse(NinebotDashboardModel.ZEEHO_AE3_FIVE_INCH.supportsTFTNaviTheme)
         assertNull(NinebotTFTNaviThemeMode.OFF.resolvedAppearance(false))
@@ -5782,7 +5782,7 @@ class NinebotDashCoreTest {
             zoom = 9.0,
             offsetX = -3.0,
             offsetY = Double.NaN,
-            dimStrength = 0.05,
+            dimStrength = -0.25,
             dynamicRidingVeil = true,
             imageLuminance = 2.0,
             revision = -2
@@ -5791,6 +5791,8 @@ class NinebotDashCoreTest {
         assertEquals(-1.0, clamped.offsetX, 1e-6)
         assertEquals(0.0, clamped.offsetY, 1e-6)
         assertEquals(CustomWallpaperConfig.MIN_DIM_STRENGTH, clamped.dimStrength, 1e-6)
+        assertEquals(0.0, CustomWallpaperConfig.MIN_DIM_STRENGTH, 1e-6)
+        assertEquals(0.0, CustomWallpaperConfig(dimStrength = 0.0).clamped().dimStrength, 1e-6)
         assertEquals(1.0, clamped.imageLuminance, 1e-6)
         assertEquals(0, clamped.revision)
 
