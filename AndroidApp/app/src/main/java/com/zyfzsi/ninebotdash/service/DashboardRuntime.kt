@@ -622,7 +622,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         connectionOpener = { url -> AndroidDarkMapTileManager.openInternetConnection(appContext, url) }
     )
     private val navEngine = CyclingNavigationEngine()
-    private val voiceCoach = NavigationVoiceCoach(appContext)
+    private val voiceCoach = NavigationVoiceCoach(appContext) { msg -> appendLog(msg, "VOICE") }
     private val weatherExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "NinebotDash-Weather").apply { isDaemon = true }
     }
@@ -3267,9 +3267,9 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         appendLog(
             String.format(
                 Locale.US,
-                "已应用车型 Profile：%s (BLE=0x%02X DIS=0x%02X VCU=0x%02X TFT=0x%02X 功率解析=%s)",
+                "已应用车型 Profile：%s (BLE=0x%02X DIS=0x%02X VCU=0x%02X TFT=0x%02X 功率解析=%s 续航模式=%s)",
                 profile.preset.displayName, profile.bleBoard, profile.disBoard, profile.vcuBoard, profile.tftBoard,
-                profile.powerDecodingMode.diagnosticLabel
+                profile.powerDecodingMode.diagnosticLabel, profile.rangeMode.displayName
             ),
             "BLE"
         )

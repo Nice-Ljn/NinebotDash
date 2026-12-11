@@ -3177,9 +3177,9 @@ final class DashboardController: ObservableObject {
         } catch {
             appendLog("保存车型 Profile 失败：\(error.localizedDescription)", category: "BLE")
         }
-        appendLog(String(format: "已应用车型 Profile：%@ (BLE=0x%02X DIS=0x%02X VCU=0x%02X TFT=0x%02X 功率解析=%@)",
+        appendLog(String(format: "已应用车型 Profile：%@ (BLE=0x%02X DIS=0x%02X VCU=0x%02X TFT=0x%02X 功率解析=%@ 续航模式=%@)",
                          profile.preset.displayName, profile.bleBoard, profile.disBoard, profile.vcuBoard, profile.tftBoard,
-                         profile.powerDecodingMode.diagnosticLabel),
+                         profile.powerDecodingMode.diagnosticLabel, profile.rangeMode.displayName),
                   category: "BLE")
     }
 
