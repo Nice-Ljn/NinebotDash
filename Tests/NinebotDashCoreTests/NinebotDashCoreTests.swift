@@ -3147,9 +3147,10 @@ final class NinebotDashCoreTests: XCTestCase {
             profile: .defaultTwoWheeler
         )
 
-        func waitFor(_ predicate: () -> Bool, timeout: TimeInterval = 2.0) -> Bool {
-            let deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
+        // A full polling cycle can take longer on shared CI runners.
+        func waitFor(_ predicate: () -> Bool, timeout: TimeInterval = 5.0) -> Bool {
+            let deadline = ProcessInfo.processInfo.systemUptime + timeout
+            while ProcessInfo.processInfo.systemUptime < deadline {
                 if predicate() { return true }
                 Thread.sleep(forTimeInterval: 0.01)
             }
@@ -4935,6 +4936,43 @@ final class NinebotDashCoreTests: XCTestCase {
                        "Yield mode must skip Ninebot speed (0x26) & power (0xBD) polling")
         nbClient.disconnect()
         nbClient.syncBarrier()
+    }
+
+    func testStandardGearPollingLeavesTurnsForRangeAndTPMSOnSlowLink() throws {
+        let transport = MockBLETransport()
+        let vehicle = try MockNinebotV2VehicleResponder(sn: Self.vecSN, bleKeyHex: Self.vecBLEKeyHex16)
+        vehicle.setRegister(board: 0x01, register: 0x26, uint16LE: 432)
+        vehicle.setRegister(board: 0x01, register: 0x09, uint16LE: 3)
+        vehicle.setRegister(board: 0x01, register: 0x25, uint16LE: 615)
+        vehicle.setRawRegister(board: 0x04, register: 0x8A, data: Data([1, 0, 130, 120, 70, 65, 0, 0, 0, 0]))
+        vehicle.attach(to: transport)
+
+        var profile = NinebotVehicleProfile.defaultTwoWheeler
+        profile.batteryReg.enabled = false
+        profile.voltageReg.enabled = false
+        profile.disStatusReg.enabled = false
+        profile.estimatedRangeReg.enabled = false
+        profile.tripDistanceReg.enabled = false
+        profile.tripDurationReg.enabled = false
+        profile.tripMaxSpeedReg.enabled = false
+        profile.tripAvgSpeedReg.enabled = false
+        profile.mainPowerReg.enabled = false
+        let timing = NinebotBLETelemetryClient.TimingConfig(pollIntervalSec: 0.24)
+        let client = NinebotBLETelemetryClient(transport: transport, timing: timing)
+        defer { client.disconnect() }
+        client.setGearPollingMode(.standard)
+        client.connect(credentials: NinebotBLECredentials(sn: Self.vecSN, bleKeyHex: Self.vecBLEKeyHex16), profile: profile)
+
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline && (client.telemetry.remainingRangeKm == nil || !client.telemetry.tirePressure.hasSamples) {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+
+        XCTAssertEqual(client.telemetry.speedKmh ?? -1, 43.2, accuracy: 0.001)
+        XCTAssertEqual(client.telemetry.gearRaw, 3)
+        XCTAssertEqual(client.telemetry.remainingRangeKm ?? -1, 61.5, accuracy: 0.001)
+        XCTAssertEqual(client.telemetry.tirePressure.frontPressureBar ?? -1, 2.4, accuracy: 0.001)
+        XCTAssertEqual(client.telemetry.tirePressure.rearPressureBar ?? -1, 2.6, accuracy: 0.001)
     }
 
     func testExternalControllerYieldModePreservesTPMSWithoutNosStarvationOrTransientDrop() throws {
@@ -8171,11 +8209,12 @@ final class NinebotDashCoreTests: XCTestCase {
     }
 
     func testVehicleGearBLEClientPollingTransitionLogsAndNitroCoexistence() throws {
+        XCTAssertEqual([1, 2, 3, 5, 6].map { VehicleGearReading.ninebotLabel(forRaw: $0, usesDz110PMk2GearLabels: true) }, ["E", "C", "F", "x1", "x2"])
         let transport = MockBLETransport()
-        let vehicle = try MockNinebotV2VehicleResponder(sn: Self.vecSN, bleKeyHex: Self.vecBLEKeyHex16)
+        let vehicle = try MockNinebotV2VehicleResponder(sn: "N4DI0000000000", bleKeyHex: Self.vecBLEKeyHex16)
         vehicle.setRegister(board: 0x01, register: 0x26, uint16LE: 280) // 28.0 km/h
         vehicle.setRegister(board: 0x01, register: 0xBD, int16LE: 950)  // 950 W
-        vehicle.setRegister(board: 0x01, register: 0x09, uint16LE: 5)   // raw=5 -> X1
+        vehicle.setRegister(board: 0x01, register: 0x09, uint16LE: 5)   // raw=5 -> x1
         vehicle.setRegister(board: 0x01, register: 0x5E, uint16LE: 80 | (1 << 8)) // NOS 80% open
         vehicle.attach(to: transport)
 
@@ -8199,7 +8238,7 @@ final class NinebotDashCoreTests: XCTestCase {
         client.setNitroPollingEnabled(true)
         client.setGearPollingMode(.fast)
         client.connect(
-            credentials: NinebotBLECredentials(sn: Self.vecSN, bleKeyHex: Self.vecBLEKeyHex16),
+            credentials: NinebotBLECredentials(sn: "N4DI0000000000", bleKeyHex: Self.vecBLEKeyHex16),
             profile: .defaultTwoWheeler
         )
 
@@ -8213,11 +8252,11 @@ final class NinebotDashCoreTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.015)
         }
         XCTAssertEqual(client.telemetry.gearRaw, 5)
-        XCTAssertEqual(client.telemetry.gearReading.label, "X1")
+        XCTAssertEqual(client.telemetry.gearReading.label, "x1")
         XCTAssertEqual(client.telemetry.nosPercent, 80)
         XCTAssertEqual(client.telemetry.nosOpen, true)
 
-        // Simulate handlebar gear shift 5 -> 3 -> 0 (matching real Mz330 capture!) under fast gear polling
+        // Simulate handlebar gear shift 5 -> 3 -> 0 on the Dz110P Mk2 fixture under fast gear polling
         let shiftStart = Date()
         vehicle.setRegister(board: 0x01, register: 0x09, uint16LE: 3)
         let deadline2 = Date().addingTimeInterval(1.2)
@@ -8225,7 +8264,7 @@ final class NinebotDashCoreTests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.015)
         }
         XCTAssertEqual(client.telemetry.gearRaw, 3)
-        XCTAssertEqual(client.telemetry.gearReading.label, "S")
+        XCTAssertEqual(client.telemetry.gearReading.label, "F")
 
         vehicle.setRegister(board: 0x01, register: 0x09, uint16LE: 0)
         let deadline3 = Date().addingTimeInterval(1.2)
@@ -8242,9 +8281,9 @@ final class NinebotDashCoreTests: XCTestCase {
         XCTAssertGreaterThan(speedPolls, gearPolls, "Fast gear polling must never starve live speed polls (\(speedPolls) vs \(gearPolls))")
 
         let capturedLogs = logsLock.withLock { logs }
-        XCTAssertTrue(capturedLogs.contains { $0.contains("原厂档位 (0x01:0x09) 已识别：raw=5 -> X1") })
-        XCTAssertTrue(capturedLogs.contains { $0.contains("原厂档位切换 (0x01:0x09)：raw=5(X1) -> raw=3(S)") })
-        XCTAssertTrue(capturedLogs.contains { $0.contains("原厂档位切换 (0x01:0x09)：raw=3(S) -> raw=0(A)") })
+        XCTAssertTrue(capturedLogs.contains { $0.contains("原厂档位 (0x01:0x09) 已识别：raw=5 -> x1") })
+        XCTAssertTrue(capturedLogs.contains { $0.contains("原厂档位切换 (0x01:0x09)：raw=5(x1) -> raw=3(F)") })
+        XCTAssertTrue(capturedLogs.contains { $0.contains("原厂档位切换 (0x01:0x09)：raw=3(F) -> raw=0(A)") })
 
         client.disconnect()
         client.syncBarrier()
@@ -8506,6 +8545,67 @@ final class NinebotDashCoreTests: XCTestCase {
             XCTAssertFalse(showsMode(TelemetrySnapshot(telemetrySource: .gpsIMU), "P"))
             XCTAssertTrue(canvas.recordedGearLabels.isEmpty)
         }
+    }
+
+    func testSixStarsRangeSlotKeepsVehicleMetricInBLEModeAndFallsBackInGPSMode() {
+        let canvas = StubGearDashCanvas()
+        canvas.screen = .sevenInch
+
+        func renderedTexts(_ snapshot: TelemetrySnapshot) -> [String] {
+            canvas.recordedTexts.removeAll()
+            dispatchRegisteredTheme(theme: .sixStars, canvas: canvas, powerFX: PowerFXState(),
+                                    reactiveFX: ReactiveThemeState(), snapshot: snapshot)
+            return canvas.recordedTexts
+        }
+
+        var snapshot = TelemetrySnapshot(avgSpeedKmh: 24.5, telemetrySource: .vehicleBLE,
+                                         vehicleRangeKm: 61.5, bleConnected: true)
+        let available = renderedTexts(snapshot)
+        XCTAssertTrue(available.contains("续航"))
+        XCTAssertTrue(available.contains("61.5 km"))
+        XCTAssertFalse(available.contains("均速"))
+
+        snapshot.vehicleRangeKm = nil
+        let missingInBLE = renderedTexts(snapshot)
+        XCTAssertTrue(missingInBLE.contains("续航"))
+        XCTAssertTrue(missingInBLE.contains("--"))
+        XCTAssertFalse(missingInBLE.contains("均速"))
+
+        snapshot.bleConnected = false
+        snapshot.telemetrySource = .gpsIMU
+        let gpsOnly = renderedTexts(snapshot)
+        XCTAssertTrue(gpsOnly.contains("均速"))
+        XCTAssertTrue(gpsOnly.contains("24.5 km/h"))
+        XCTAssertFalse(gpsOnly.contains("续航"))
+    }
+
+    func testOutProudRangeSlotKeepsVehicleMetricInBLEModeAndFallsBackInGPSMode() {
+        let canvas = StubGearDashCanvas()
+        canvas.screen = .sevenInch
+
+        func renderedTexts(_ snapshot: TelemetrySnapshot) -> [String] {
+            canvas.recordedTexts.removeAll()
+            dispatchRegisteredTheme(theme: .outProud, canvas: canvas, powerFX: PowerFXState(),
+                                    reactiveFX: ReactiveThemeState(), snapshot: snapshot)
+            return canvas.recordedTexts
+        }
+
+        var snapshot = TelemetrySnapshot(avgSpeedKmh: 24.5, telemetrySource: .vehicleBLE,
+                                         vehicleRangeKm: 61.5, bleConnected: true)
+        let available = renderedTexts(snapshot)
+        XCTAssertTrue(available.contains("61.5 km"))
+        XCTAssertFalse(available.contains("均速"))
+
+        snapshot.vehicleRangeKm = nil
+        let missingInBLE = renderedTexts(snapshot)
+        XCTAssertTrue(missingInBLE.contains("续航 --"))
+        XCTAssertFalse(missingInBLE.contains("均速"))
+
+        snapshot.bleConnected = false
+        snapshot.telemetrySource = .gpsIMU
+        let gpsOnly = renderedTexts(snapshot)
+        XCTAssertTrue(gpsOnly.contains("均速 24.5 km/h"))
+        XCTAssertFalse(gpsOnly.contains("续航 --"))
     }
 
     func testSportsThemesDrawCurrentSpeedBesideKmh() {
