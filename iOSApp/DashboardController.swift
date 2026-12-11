@@ -2405,7 +2405,7 @@ final class DashboardController: ObservableObject {
             d.set(true, forKey: "nd_fps_v8_migrated")
         }
         if d.object(forKey: "nd_max_scale") != nil {
-            maxScaleKmh = max(40, min(160, d.double(forKey: "nd_max_scale")))
+            maxScaleKmh = max(25, min(160, d.double(forKey: "nd_max_scale")))
         }
         if d.object(forKey: "nd_keep_alive") != nil {
             keepAliveEnabled = d.bool(forKey: "nd_keep_alive")

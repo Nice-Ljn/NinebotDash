@@ -421,7 +421,7 @@ fun SettingsSheet(
                 RowDivider(startInset = 16.dp)
                 LabeledBlock(label = "速度表满刻度（km/h）", hint = null) {
                     ChipRow(
-                        options = listOf(60.0 to "60", 80.0 to "80", 100.0 to "100", 120.0 to "120"),
+                        options = listOf(25.0 to "25", 60.0 to "60", 80.0 to "80", 100.0 to "100", 120.0 to "120"),
                         selected = state.maxScaleKmh,
                         onSelect = onMaxScaleChange
                     )

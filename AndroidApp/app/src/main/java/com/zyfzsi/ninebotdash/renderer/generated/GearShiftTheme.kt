@@ -719,7 +719,7 @@ private fun drawGearShiftLowerDeck(canvas: DashCanvas, ctx: DashThemeContext, st
 
         val hist = s.speedHistory
         val hCount = hist.size
-        val maxS = dMax(40.0, s.maxScaleKmh)
+        val maxS = dMax(25.0, s.maxScaleKmh)
         val waveTop = row2Y - dMin(mHy(m, 8.0), rightR.height * 0.16)
         val waveBot = row2Y + dMin(mHy(m, 5.0), rightR.height * 0.10)
         val waveH = dMax(6.0, waveBot - waveTop)
