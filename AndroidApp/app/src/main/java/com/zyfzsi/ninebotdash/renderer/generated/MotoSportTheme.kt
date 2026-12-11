@@ -395,9 +395,9 @@ private fun motoEaseOutCubic(t: Double): Double {
 private fun resolveMotoGearStyle(label: String): MotoGearStyle {
     if (label == "A" || label == "E" || label == "1") {
         return MotoGearStyle( border = rgba(62.0, 224.0, 78.0), fillEdge = rgba(14.0, 92.0, 32.0, 0.90), fillCenter = rgba(38.0, 154.0, 58.0, 0.96), glow = rgba(56.0, 228.0, 82.0) )
-    } else if (label == "D" || label == "2") {
+    } else if (label == "D" || label == "C" || label == "2") {
         return MotoGearStyle( border = rgba(40.0, 138.0, 232.0), fillEdge = rgba(10.0, 58.0, 122.0, 0.90), fillCenter = rgba(24.0, 98.0, 182.0, 0.96), glow = rgba(48.0, 152.0, 248.0) )
-    } else if (label == "S" || label == "3" || label == "4" || label == "R") {
+    } else if (label == "S" || label == "F" || label == "3" || label == "4" || label == "R") {
         return MotoGearStyle( border = rgba(226.0, 48.0, 60.0), fillEdge = rgba(98.0, 20.0, 32.0, 0.90), fillCenter = rgba(160.0, 38.0, 52.0, 0.96), glow = rgba(242.0, 56.0, 68.0) )
     }
     // P, X1, X2, N, and extended gears: crisp white-silver border + cool slate luminous fill

@@ -585,14 +585,14 @@ private func resolveMotoGearStyle(label: String) -> MotoGearStyle {
             fillCenter: rgba(38.0, 154.0, 58.0, 0.96),
             glow: rgba(56.0, 228.0, 82.0)
         )
-    } else if label == "D" || label == "2" {
+    } else if label == "D" || label == "C" || label == "2" {
         return MotoGearStyle(
             border: rgba(40.0, 138.0, 232.0),
             fillEdge: rgba(10.0, 58.0, 122.0, 0.90),
             fillCenter: rgba(24.0, 98.0, 182.0, 0.96),
             glow: rgba(48.0, 152.0, 248.0)
         )
-    } else if label == "S" || label == "3" || label == "4" || label == "R" {
+    } else if label == "S" || label == "F" || label == "3" || label == "4" || label == "R" {
         return MotoGearStyle(
             border: rgba(226.0, 48.0, 60.0),
             fillEdge: rgba(98.0, 20.0, 32.0, 0.90),
