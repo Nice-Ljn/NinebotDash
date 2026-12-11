@@ -577,6 +577,8 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     private var userCancelledBleAutoP2p: Boolean = false
     @Volatile
     private var lastBleTriggeredP2pAutoUptime: Double = Double.NEGATIVE_INFINITY
+    private var userStoppedZeehoAutoCast = false
+    private var pendingZeehoAutoReconnect = false
     private val streamP2pRecoveryLock = Any()
     private var streamP2pRecoveryRunnable: Runnable? = null
     @Volatile
@@ -751,7 +753,9 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         val httpPreviewEnabled = prefs.getBoolean("nd_http_preview_enabled", false)
         val antiPreempt = prefs.getBoolean("nd_anti_preempt", false)
         val hasEverBle = prefs.getBoolean("nd_has_ever_connected_ble", false)
-        val autoCastOnP2p = if (hasEverBle) prefs.getBoolean("nd_auto_cast_on_p2p", false) else false
+        val autoCastOnP2p = if (dashboardModel.brand == DashboardBrand.ZEEHO) {
+            prefs.getBoolean("nd_zeeho_auto_cast", false)
+        } else if (hasEverBle) prefs.getBoolean("nd_auto_cast_on_p2p", false) else false
         val bleTftTrigger = if (hasEverBle) prefs.getBoolean("nd_ble_tft_trigger", false) else false
         val bleTftNaviTheme = if (hasEverBle) {
             NinebotTFTNaviThemeMode.fromRaw(prefs.getString("nd_ble_tft_navi_theme_mode", NinebotTFTNaviThemeMode.OFF.rawValue))
@@ -957,7 +961,11 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         collector.execute {
             kotlinx.coroutines.runBlocking {
                 linkManager.p2pManager.state.collect { p2p ->
+                    val wifiWasEnabled = _uiState.value.p2pState.wifiP2pEnabled
                     _uiState.update { it.copy(p2pState = p2p) }
+                    if (!wifiWasEnabled && p2p.wifiP2pEnabled) {
+                        mainHandler.post { maybeAutoConnectAndCastZeeho("Wi-Fi Direct 已启用") }
+                    }
                 }
             }
         }
@@ -989,6 +997,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             refreshBatteryOptimizationState()
             refreshLocationPermissionState(upgradeRunningServiceIfNeeded = true)
             maybeAutoConnectBleOnForeground("应用进入前台")
+            maybeAutoConnectAndCastZeeho("应用进入前台")
             val cur = _uiState.value
             if (cur.dashboardModel.brand == DashboardBrand.NINEBOT &&
                 cur.isStreamingToNinebot &&
@@ -1093,6 +1102,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         linkManager.p2pManager.refreshConnectionInfo()
         applyXiaohaScannerConfig()
         maybeAutoConnectBleOnForeground("权限已授予")
+        maybeAutoConnectAndCastZeeho("权限已授予")
     }
 
     fun refreshLocationPermissionState(upgradeRunningServiceIfNeeded: Boolean = false) {
@@ -1686,6 +1696,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         if (enabled && (_uiState.value.isNavigationActive || activeDestinationPoi != null)) {
             stopNavigation()
         }
+        if (!enabled) maybeAutoConnectAndCastZeeho("已关闭模拟骑行")
     }
 
     fun setDemoNavigationEnabled(enabled: Boolean) {
@@ -1818,6 +1829,9 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             needsTftReopenAfterP2pRecovery = false
         }
         appendLog("投屏连接方式切换为：${mode.displayName}", "NINEBOT")
+        if (mode != LinkMode.WIFI_DIRECT_P2P && pendingZeehoAutoReconnect) {
+            cancelPendingP2pReconnect(userInitiated = false)
+        }
         if (_uiState.value.isStreamingToNinebot) {
             val cur = _uiState.value
             streamer.setP2pGroupFormed(cur.p2pState.isGroupFormed)
@@ -1856,6 +1870,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
                 }
             }
         }
+        maybeAutoConnectAndCastZeeho("连接模式已切换")
     }
 
     fun setManualTargetIp(ip: String) {
@@ -1866,6 +1881,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     fun setDashboardModel(model: NinebotDashboardModel) {
         val current = _uiState.value
         if (current.dashboardModel == model) return
+        if (pendingZeehoAutoReconnect) cancelPendingP2pReconnect(userInitiated = false)
         prefs.edit().putString("nd_dashboard_model", model.rawValue).apply()
         val adjustedFps = if (current.targetFps in model.availableFpsOptions) {
             current.targetFps
@@ -1882,6 +1898,10 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             _uiState.update { it.copy(dashboardModel = model, targetFps = adjustedFps) }
         }
         appendLog("仪表尺寸已切换为：${model.displayName}（${model.specSummary}）", "NINEBOT")
+        _uiState.update { it.copy(autoConnectAndCastOnP2p =
+            if (model.brand == DashboardBrand.ZEEHO) prefs.getBoolean("nd_zeeho_auto_cast", false)
+            else it.hasEverConnectedBle && prefs.getBoolean("nd_auto_cast_on_p2p", false)
+        ) }
         syncTFTNaviThemeToBleClient(forceSend = false)
         if (model.brand == DashboardBrand.ZEEHO) {
             lastIdle5013Reachable = null
@@ -1894,6 +1914,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             cancelStreamP2pRecovery(resetAttempt = true)
             needsTftReopenAfterP2pRecovery = false
             linkManager.p2pManager.stopDiscovery()
+            maybeAutoConnectAndCastZeeho("已选择极核仪表")
         } else if (!current.isStreamingToNinebot) {
             maybeAutoConnectBleOnForeground("切换为九号仪表")
         }
@@ -2122,6 +2143,18 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     }
 
     fun setAutoConnectAndCastOnP2p(enabled: Boolean) {
+        if (_uiState.value.dashboardModel.brand == DashboardBrand.ZEEHO) {
+            prefs.edit().putBoolean("nd_zeeho_auto_cast", enabled).apply()
+            _uiState.update { it.copy(autoConnectAndCastOnP2p = enabled) }
+            appendLog("极核自动连接仪表并投屏：${if (enabled) "已开启" else "已关闭"}", "P2P")
+            if (enabled) {
+                userStoppedZeehoAutoCast = false
+                maybeAutoConnectAndCastZeeho("已开启自动投屏")
+            } else if (pendingZeehoAutoReconnect) {
+                cancelPendingP2pReconnect(userInitiated = false)
+            }
+            return
+        }
         if (!_uiState.value.hasEverConnectedBle && enabled) return
         prefs.edit().putBoolean("nd_auto_cast_on_p2p", enabled).apply()
         _uiState.update { it.copy(autoConnectAndCastOnP2p = enabled) }
@@ -2270,7 +2303,9 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         if (!wasActive) return
         if (userInitiated) {
             userCancelledBleAutoP2p = true
+            userStoppedZeehoAutoCast = true
         }
+        pendingZeehoAutoReconnect = false
         setPendingStreamAfterP2p(false)
         linkManager.p2pManager.cancelPendingReconnect(
             statusText = if (userInitiated) "已取消连接仪表" else "未连接九号仪表"
@@ -2288,6 +2323,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             cancelPendingP2pReconnect(userInitiated = true)
         } else {
             userCancelledBleAutoP2p = false
+            userStoppedZeehoAutoCast = false
             startNinebotStreaming()
         }
     }
@@ -2421,6 +2457,10 @@ class DashboardRuntime private constructor(private val appContext: Context) {
                     stoppedByDashboardExitP2pKey = null
                 }
             }
+            if (current.dashboardModel.brand == DashboardBrand.ZEEHO && (recordManualStop || fromDashboardExit)) {
+                userStoppedZeehoAutoCast = true
+            }
+            pendingZeehoAutoReconnect = false
             wasStreamHeartbeatConnected = false
             lastManualStreamStartUptime = Double.NEGATIVE_INFINITY
             lastNotifStatusText = null
@@ -2461,17 +2501,21 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     fun stopP2pDiscovery() = linkManager.p2pManager.stopDiscovery()
     fun setP2pShowAll(showAll: Boolean) = linkManager.p2pManager.setShowAllDevices(showAll)
     fun connectP2pPeer(peer: P2pPeerItem, forceReplaceGroup: Boolean = false) {
+        userStoppedZeehoAutoCast = false
         userCancelledStreamP2pRecovery = false
         cancelStreamP2pRecovery(resetAttempt = true)
         linkManager.p2pManager.connectToPeer(peer, forceReplaceGroup)
     }
     fun reconnectLastP2p() {
+        userStoppedZeehoAutoCast = false
         userCancelledBleAutoP2p = false
         userCancelledStreamP2pRecovery = false
         cancelStreamP2pRecovery(resetAttempt = true)
         linkManager.p2pManager.reconnectLastSaved()
     }
     fun disconnectP2pGroup() {
+        userStoppedZeehoAutoCast = true
+        pendingZeehoAutoReconnect = false
         userCancelledStreamP2pRecovery = true
         cancelPendingAutoCastDelay()
         cancelPendingAutoBleP2pDelay()
@@ -2661,6 +2705,39 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         blePairingClient.clearTerminalState()
         if (!blePairingClient.state.isActive) {
             _uiState.update { it.copy(blePairingState = NinebotBLEPairingState.Idle) }
+        }
+    }
+
+    private fun maybeAutoConnectAndCastZeeho(triggerReason: String) {
+        val cur = _uiState.value
+        val p2p = linkManager.p2pManager.state.value
+        val action = ZeehoAutoCastPolicy.decide(
+            isZeeho = cur.dashboardModel.brand == DashboardBrand.ZEEHO,
+            enabled = cur.autoConnectAndCastOnP2p,
+            foreground = appForeground,
+            isDirectMode = cur.linkMode == LinkMode.WIFI_DIRECT_P2P,
+            isDemoMode = cur.isDemoMode,
+            manuallyStopped = userStoppedZeehoAutoCast,
+            isStreaming = cur.isStreamingToNinebot,
+            hasPermissions = NinebotP2pManager.hasPermissions(appContext),
+            reconnectPending = pendingZeehoAutoReconnect,
+            p2p = p2p
+        )
+        when (action) {
+            ZeehoAutoCastPolicy.Action.NONE -> Unit
+            ZeehoAutoCastPolicy.Action.RECONNECT -> {
+                pendingZeehoAutoReconnect = true
+                setPendingStreamAfterP2p(active = true)
+                appendLog("$triggerReason，自动重连已保存极核仪表 ${p2p.savedDashboard?.name}，连接就绪后自动投屏", "P2P")
+                linkManager.p2pManager.reconnectLastSaved()
+            }
+            ZeehoAutoCastPolicy.Action.START -> {
+                pendingZeehoAutoReconnect = false
+                setPendingStreamAfterP2p(false)
+                _uiState.update { it.copy(p2pState = p2p) }
+                appendLog("$triggerReason，极核仪表直连已就绪，自动开始投屏", "P2P")
+                startNinebotStreaming(isAutoInitiated = true)
+            }
         }
     }
 
@@ -4266,6 +4343,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
 
         linkManager.p2pManager.onLog = { msg -> appendLog(msg, "P2P") }
         linkManager.p2pManager.onReconnectFailed = { reason ->
+            pendingZeehoAutoReconnect = false
             setPendingStreamAfterP2p(false)
             val cur = _uiState.value
             if (cur.dashboardModel.brand == DashboardBrand.NINEBOT &&
@@ -4297,6 +4375,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             }
             if (cur.dashboardModel.brand == DashboardBrand.ZEEHO) {
                 streamer.setP2pGroupFormed(true)
+                pendingZeehoAutoReconnect = false
                 if (cur.isStreamingToNinebot && cur.linkMode == LinkMode.WIFI_DIRECT_P2P) {
                     streamer.updateRoute(
                         targetIP = goIp,
@@ -4304,6 +4383,8 @@ class DashboardRuntime private constructor(private val appContext: Context) {
                         preferredInterfaceName = ifaceName,
                         allowP2pInterfaceFallback = true
                     )
+                } else {
+                    maybeAutoConnectAndCastZeeho("极核仪表连接就绪")
                 }
             } else if (cur.dashboardModel.brand != DashboardBrand.NINEBOT) {
                 streamer.setP2pGroupFormed(true)
@@ -4357,6 +4438,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             }
         }
         linkManager.p2pManager.onDisconnected = {
+            pendingZeehoAutoReconnect = false
             synchronized(autoWakeDelayLock) {
                 vehicleBootGuard.observeDashboardLink(null, uptimeSec())
             }
