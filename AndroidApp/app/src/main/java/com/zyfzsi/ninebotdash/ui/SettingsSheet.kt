@@ -313,11 +313,13 @@ fun SettingsSheet(
                     checked = state.powerSavingEnabled,
                     onCheckedChange = onPowerSavingChange
                 )
-                if (!isZeeho && state.hasEverConnectedBle) {
+                if (isZeeho || state.hasEverConnectedBle) {
                     RowDivider()
                     SwitchRow(
                         title = "自动连接车辆并投屏",
-                        subtitle = if (state.hasValidBleCredentials) {
+                        subtitle = if (isZeeho) {
+                            "仪表直连模式下，打开 App 自动重连上次仪表并投屏；首次需手动直连一次，无需九号蓝牙凭证，手动停止后暂停自动触发"
+                        } else if (state.hasValidBleCredentials) {
                             "打开应用后自动连接车辆蓝牙与仪表并开始投屏（手动停止后本次不再触发）"
                         } else {
                             "需先在蓝牙设置中导入有效离线凭证"
