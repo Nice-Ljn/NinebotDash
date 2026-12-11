@@ -3261,6 +3261,7 @@ final class DashboardController: ObservableObject {
         next.preferredDeviceID = device.id
         if changedDevice {
             next.lingboBondPassword = ""
+            next.yanxinPassword = ""
             next.lastAutoSyncedSummary = nil
             next.manualOverridePolePairs = false
             next.manualOverrideWheelCircumference = false

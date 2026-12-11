@@ -884,7 +884,8 @@ class DashboardRuntime private constructor(private val appContext: Context) {
                 gearRatio = j.optDouble("gearRatio", 1.0),
                 speedCalibrationFactor = j.optDouble("speedCalibrationFactor", 1.0),
                 lastAutoSyncedSummary = j.optString("lastAutoSyncedSummary", "").takeIf { it.isNotBlank() },
-                lingboBondPassword = j.optString("lingboBondPassword", "")
+                lingboBondPassword = j.optString("lingboBondPassword", ""),
+                yanxinPassword = j.optString("yanxinPassword", "")
             ).normalized()
         }.getOrElse { ExternalControllerConfig.DEFAULT }
     }
@@ -908,6 +909,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             put("speedCalibrationFactor", cfg.speedCalibrationFactor)
             put("lastAutoSyncedSummary", cfg.lastAutoSyncedSummary ?: "")
             put("lingboBondPassword", cfg.lingboBondPassword)
+            put("yanxinPassword", cfg.yanxinPassword)
         }
         prefs.edit().putString("nd_ext_controller_config", j.toString()).apply()
     }
@@ -2971,6 +2973,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             deviceNameHint = resolvedHint,
             preferredDeviceID = device.id,
             lingboBondPassword = if (deviceChanged) "" else cur.lingboBondPassword,
+            yanxinPassword = if (deviceChanged) "" else cur.yanxinPassword,
             lastAutoSyncedSummary = if (deviceChanged) null else cur.lastAutoSyncedSummary,
             manualOverridePolePairs = if (deviceChanged) false else cur.manualOverridePolePairs,
             manualOverrideWheelCircumference = if (deviceChanged) false else cur.manualOverrideWheelCircumference,
