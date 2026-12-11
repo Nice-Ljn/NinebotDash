@@ -1,4 +1,7 @@
-// Modified 2026-12-10: regressions for ZEEHO startup without Ninebot BLE pairing.
+// Copyright (c) 2026 Nice-Ljn <https://github.com/Nice-Ljn>
+// SPDX-License-Identifier: GPL-3.0-only
+// Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+
 package com.zyfzsi.ninebotdash
 
 import com.zyfzsi.ninebotdash.service.ZeehoAutoCastPolicy

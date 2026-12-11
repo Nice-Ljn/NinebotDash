@@ -577,8 +577,12 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     private var userCancelledBleAutoP2p: Boolean = false
     @Volatile
     private var lastBleTriggeredP2pAutoUptime: Double = Double.NEGATIVE_INFINITY
-    private var userStoppedZeehoAutoCast = false
-    private var pendingZeehoAutoReconnect = false
+    @Volatile
+    private var userStoppedZeehoAutoCast: Boolean = false
+    @Volatile
+    private var zeehoPauseClearsOnDisconnect: Boolean = false
+    @Volatile
+    private var pendingZeehoAutoReconnect: Boolean = false
     private val streamP2pRecoveryLock = Any()
     private var streamP2pRecoveryRunnable: Runnable? = null
     @Volatile
@@ -2149,6 +2153,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             appendLog("极核自动连接仪表并投屏：${if (enabled) "已开启" else "已关闭"}", "P2P")
             if (enabled) {
                 userStoppedZeehoAutoCast = false
+                zeehoPauseClearsOnDisconnect = false
                 maybeAutoConnectAndCastZeeho("已开启自动投屏")
             } else if (pendingZeehoAutoReconnect) {
                 cancelPendingP2pReconnect(userInitiated = false)
@@ -2299,19 +2304,31 @@ class DashboardRuntime private constructor(private val appContext: Context) {
 
     fun cancelPendingP2pReconnect(userInitiated: Boolean = true) {
         cancelPendingAutoBleP2pDelay()
-        val wasActive = pendingStreamStartAfterP2pReconnect || _uiState.value.p2pState.isConnecting
+        val wasActive = pendingStreamStartAfterP2pReconnect ||
+            pendingZeehoAutoReconnect ||
+            _uiState.value.p2pState.isConnecting
         if (!wasActive) return
+        val isZeeho = _uiState.value.dashboardModel.brand == DashboardBrand.ZEEHO || pendingZeehoAutoReconnect
         if (userInitiated) {
             userCancelledBleAutoP2p = true
             userStoppedZeehoAutoCast = true
+            zeehoPauseClearsOnDisconnect = false
         }
         pendingZeehoAutoReconnect = false
         setPendingStreamAfterP2p(false)
         linkManager.p2pManager.cancelPendingReconnect(
-            statusText = if (userInitiated) "已取消连接仪表" else "未连接九号仪表"
+            statusText = when {
+                userInitiated -> "已取消连接仪表"
+                isZeeho -> "未连接极核仪表"
+                else -> "未连接九号仪表"
+            }
         )
         appendLog(
-            if (userInitiated) "已取消自动搜索并连接仪表" else "车辆当前处于锁车/关机状态，已暂停自动搜索仪表",
+            when {
+                userInitiated -> "已取消自动搜索并连接仪表"
+                isZeeho -> "已暂停极核仪表自动重连"
+                else -> "车辆当前处于锁车/关机状态，已暂停自动搜索仪表"
+            },
             "P2P"
         )
     }
@@ -2324,6 +2341,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         } else {
             userCancelledBleAutoP2p = false
             userStoppedZeehoAutoCast = false
+            zeehoPauseClearsOnDisconnect = false
             startNinebotStreaming()
         }
     }
@@ -2378,6 +2396,10 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         stoppedByDashboardExitP2pKey = null
         confirmedPowerOffSinceDashboardExit = false
         lastIdle5013Reachable = null
+        if (!isAutoInitiated) {
+            userStoppedZeehoAutoCast = false
+            zeehoPauseClearsOnDisconnect = false
+        }
         lastManualStreamStartUptime = if (isAutoInitiated) Double.NEGATIVE_INFINITY else uptimeSec()
         wasStreamHeartbeatConnected = false
         userCancelledStreamP2pRecovery = false
@@ -2459,6 +2481,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
             }
             if (current.dashboardModel.brand == DashboardBrand.ZEEHO && (recordManualStop || fromDashboardExit)) {
                 userStoppedZeehoAutoCast = true
+                zeehoPauseClearsOnDisconnect = p2p.isGroupFormed
             }
             pendingZeehoAutoReconnect = false
             wasStreamHeartbeatConnected = false
@@ -2502,12 +2525,14 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     fun setP2pShowAll(showAll: Boolean) = linkManager.p2pManager.setShowAllDevices(showAll)
     fun connectP2pPeer(peer: P2pPeerItem, forceReplaceGroup: Boolean = false) {
         userStoppedZeehoAutoCast = false
+        zeehoPauseClearsOnDisconnect = false
         userCancelledStreamP2pRecovery = false
         cancelStreamP2pRecovery(resetAttempt = true)
         linkManager.p2pManager.connectToPeer(peer, forceReplaceGroup)
     }
     fun reconnectLastP2p() {
         userStoppedZeehoAutoCast = false
+        zeehoPauseClearsOnDisconnect = false
         userCancelledBleAutoP2p = false
         userCancelledStreamP2pRecovery = false
         cancelStreamP2pRecovery(resetAttempt = true)
@@ -2515,6 +2540,7 @@ class DashboardRuntime private constructor(private val appContext: Context) {
     }
     fun disconnectP2pGroup() {
         userStoppedZeehoAutoCast = true
+        zeehoPauseClearsOnDisconnect = false
         pendingZeehoAutoReconnect = false
         userCancelledStreamP2pRecovery = true
         cancelPendingAutoCastDelay()
@@ -4439,6 +4465,10 @@ class DashboardRuntime private constructor(private val appContext: Context) {
         }
         linkManager.p2pManager.onDisconnected = {
             pendingZeehoAutoReconnect = false
+            if (zeehoPauseClearsOnDisconnect) {
+                userStoppedZeehoAutoCast = false
+                zeehoPauseClearsOnDisconnect = false
+            }
             synchronized(autoWakeDelayLock) {
                 vehicleBootGuard.observeDashboardLink(null, uptimeSec())
             }

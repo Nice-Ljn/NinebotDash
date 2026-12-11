@@ -1,4 +1,7 @@
-// Modified 2026-12-10: automatic casting for remembered ZEEHO Wi-Fi Direct dashboards.
+// Copyright (c) 2026 Nice-Ljn <https://github.com/Nice-Ljn>
+// SPDX-License-Identifier: GPL-3.0-only
+// Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
+
 package com.zyfzsi.ninebotdash.service
 
 import com.zyfzsi.ninebotdash.stream.P2pState
